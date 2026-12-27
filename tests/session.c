@@ -50,6 +50,30 @@ static void expect(uint64_t handle, const char *args, unsigned status, const cha
     assert(strstr((const char *)output, part));
 }
 
+static void short_output(void) {
+    uint64_t h = open_handle("short.bdb");
+    expect(h, "[\"init\",\"short.bdb\"]", 0, "\"latest_rev\":0");
+    const char *put = "[\"put\",\"short.bdb\",\"k\",\"{}\"]";
+    uint8_t small[] = {0x45};
+    uint64_t rc = blooddb_handle_exec(h, (const uint8_t *)put, strlen(put), NULL, 0,
+                                      small, sizeof small);
+    assert(blood_last_trap_code() == 0 && rc >> 32 == 0);
+    assert((uint32_t)rc > sizeof small && small[0] == 0x45);
+
+    // The write already ran. Read it back without replaying the command.
+    const char *get = "[\"get\",\"short.bdb\",\"k\",\"--raw\"]";
+    rc = blooddb_handle_exec(h, (const uint8_t *)get, strlen(get), NULL, 0, small, sizeof small);
+    assert(blood_last_trap_code() == 0 && rc == 2 && small[0] == 0x45);
+    uint8_t exact[2];
+    rc = blooddb_handle_exec(h, (const uint8_t *)get, strlen(get), NULL, 0, exact, sizeof exact);
+    assert(blood_last_trap_code() == 0 && rc == sizeof exact && memcmp(exact, "{}", 2) == 0);
+    assert(blooddb_close(h, output, sizeof output) == 0);
+
+    uint64_t reader = open_handle("short.bdb");
+    expect(reader, "[\"verify\",\"short.bdb\"]", 0, "\"latest_rev\":1,");
+    assert(blooddb_close(reader, output, sizeof output) == 0);
+}
+
 static const char *cli = "./blooddb";
 
 static int cli_run(const char *args) {
@@ -61,6 +85,7 @@ static int cli_run(const char *args) {
 int main(int argc, char **argv) {
     if (argc > 1) cli = argv[1];
     assert(blood_thread_enter() == 0);
+    short_output();
 
     uint64_t bad = blooddb_open(NULL, 0, 1, output, sizeof output);
     assert(bad >> 32 == 2);
